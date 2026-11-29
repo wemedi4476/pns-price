@@ -20,6 +20,11 @@ assert.equal(isProductCode('BP_185711'), true);
 assert.equal(isProductCode('檸檬茶'), false);
 assert.ok(queryUrl('185711').includes('productCodeOnly=true'));
 assert.ok(!queryUrl('檸檬茶').includes('productCodeOnly'));
+// caller-provided ordering: sortCode forwarded, ignoreSort turned off
+assert.ok(queryUrl('檸檬茶', 24, 'mostRelevant').includes('sortCode=mostRelevant'));
+assert.ok(queryUrl('檸檬茶', 24, 'mostRelevant').includes('ignoreSort=false'));
+assert.ok(!queryUrl('檸檬茶', 24, 'mostRelevant').includes('ignoreSort=true'));
+assert.ok(queryUrl('檸檬茶').includes('ignoreSort=true') && !queryUrl('檸檬茶').includes('sortCode='));
 
 const now = new Date('2026-11-28T12:00:00+08:00');
 const later = new Date('2030-01-01');
@@ -116,4 +121,30 @@ assert.equal(viaBrowserRun[0].code, 'BP_193709');
 assert.equal(viaBrowserRun[0].unitPrice, 0.978);
 assert.equal(viaBrowserRun[0].promo.label, '買 2 件 $22.00/件');
 
-console.log('ok: per-100g/ml prices, promo window, size parsing, XML scrape unwrap');
+// sortCode forwarded to pns.hk and applied locally only for 'mostRelevant'
+let seenUrl = '';
+const spyEnv = { BROWSER: { quickAction: async (_m, opts) => { seenUrl = opts.url; return Response.json({ success: true, result: [{ results: [{ html: xml }] }] }); } } };
+await searchPns('維他', { env: spyEnv, sortCode: 'mostRelevant' });
+assert.ok(seenUrl.includes('sortCode=mostRelevant') && seenUrl.includes('ignoreSort=false'));
+await searchPns('維他', { env: spyEnv, sortCode: 'priceAsc' });
+assert.ok(seenUrl.includes('sortCode=priceAsc') && !seenUrl.includes('sortCode=mostRelevant'));
+
+// relevance ordering: exact code > code match > exact name > full-query match > prefix > all tokens > partial > brand
+import { sortByRelevance, relevanceScore } from '../worker/normalize.js';
+const rel = (q, list) => sortByRelevance(list, q).map((p) => p.name);
+const prods = [
+  { code: 'BP_100001', name: '維他檸檬茶飲品250毫升 9包裝', brand: '維他' },
+  { code: 'BP_100002', name: '檸檬茶', brand: 'PNS' },
+  { code: 'BP_100003', name: '檸檬茶飲品', brand: 'PNS' },
+  { code: 'BP_100004', name: '鮮奶茶', brand: '檸檬' },
+];
+assert.deepEqual(rel('檸檬茶', prods), ['檸檬茶', '檸檬茶飲品', '維他檸檬茶飲品250毫升 9包裝', '鮮奶茶']);
+assert.equal(sortByRelevance(prods, 'BP_100004')[0].code, 'BP_100004');
+assert.equal(sortByRelevance(prods, '100004')[0].code, 'BP_100004');
+assert.equal(rel('維他 檸檬茶', prods)[0], '維他檸檬茶飲品250毫升 9包裝');
+// stable: equal scores keep original order
+const tied = [{ code: 'A', name: '豆腐花' }, { code: 'B', name: '豆腐花' }];
+assert.deepEqual(sortByRelevance(tied, '完全無關').map((p) => p.code), ['A', 'B']);
+assert.ok(relevanceScore({ name: '檸檬茶' }, '檸檬茶') > relevanceScore({ name: '檸檬茶飲品' }, '檸檬茶'));
+
+console.log('ok: per-100g/ml prices, promo window, size parsing, XML scrape unwrap, relevance ordering');

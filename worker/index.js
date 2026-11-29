@@ -59,7 +59,8 @@ export default {
       if (url.pathname === '/api/search') {
         const q = (url.searchParams.get('q') || '').trim();
         if (!q) return json({ products: [] });
-        return json({ products: await searchPns(q, { env }) });
+        const sortCode = ((url.searchParams.get('sortCode') || '').trim()) || 'mostRelevant';
+        return json({ products: await searchPns(q, { env, sortCode }) });
       }
       if (url.pathname === '/api/history' && req.method === 'GET') {
         const codes = (url.searchParams.get('codes') || '')

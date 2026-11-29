@@ -8,7 +8,7 @@ export function isProductCode(s) {
   return /^(BP_)?\d{3,}$/i.test(String(s).trim());
 }
 
-export function queryUrl(q, pageSize = 24) {
+export function queryUrl(q, pageSize = 24, sortCode) {
   const query = String(q).trim();
   const params = {
     fields: 'PRODUCT_CAROUSEL',
@@ -21,6 +21,8 @@ export function queryUrl(q, pageSize = 24) {
   };
   // "BP_185711 BP_193709" too: every token a code → code-only search.
   if (query.split(/\s+/).every(isProductCode)) params.productCodeOnly = 'true';
+  // caller-provided ordering, e.g. sortCode=mostRelevant → let pns.hk sort too
+  if (sortCode) { params.sortCode = String(sortCode); params.ignoreSort = 'false'; }
   // URLSearchParams encodes spaces as "+"; pns.hk wants "%20".
   return `${API}?${Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
 }
@@ -232,7 +234,77 @@ async function browserRunProducts(env, target, tries = 3) {
   }
 }
 
-export async function searchPns(q, { pageSize = 24, env } = {}) {
-  const products = await browserRunProducts(env, queryUrl(q, pageSize));
-  return products.filter((p) => p.code).map((p) => normalizeProduct(p));
+const norm = (s) => String(s || '').toLowerCase().normalize('NFKC').trim();
+const codeKey = (c) => norm(c).replace(/^bp_/, '');
+const tokenize = (s) => norm(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(/\s+/).filter(Boolean);
+
+function orderedSubset(hay, needles) {
+  let idx = 0;
+  for (const n of needles) {
+    const at = hay.indexOf(n, idx);
+    if (at === -1) return false;
+    idx = at + n.length;
+  }
+  return true;
+}
+
+// Relevance ordering for search results (highest first):
+//   exact product code > code prefix/contains > exact name > full-query match >
+//   name prefix > every token present > token hits > token order > brand match.
+export function relevanceScore(p, query) {
+  const q = norm(query);
+  if (!q) return 0;
+  const name = norm(p.name);
+  const brand = norm(p.brand);
+  const code = norm(p.code);
+  const digits = codeKey(code);
+  const toks = tokenize(q);
+  let score = 0;
+
+  // product-code match (whole query or any token)
+  const codeQueries = (isProductCode(q) ? [q] : []).concat(toks.filter(isProductCode));
+  for (const cq of codeQueries) {
+    const ck = codeKey(cq);
+    if (!ck) continue;
+    if (code === norm(cq) || digits === ck) score += 10000;
+    else if (digits.startsWith(ck) || code.startsWith(norm(cq))) score += 5000;
+    else if (digits.includes(ck) || code.includes(norm(cq))) score += 2000;
+  }
+
+  // name matching
+  if (name === q) score += 4000;
+  if (name.includes(q)) score += 800;
+  if (name.startsWith(q)) score += 400;
+
+  if (toks.length) {
+    const nameToks = tokenize(name);
+    const hits = toks.filter((t) => name.includes(t));
+    score += hits.length * 100;
+    if (hits.length === toks.length) score += 300;
+    if (hits.length && orderedSubset(name, hits)) score += 120;
+    score += toks.filter((t) => nameToks.includes(t)).length * 60;
+    if (brand && toks.some((t) => brand.includes(t))) score += 50;
+  }
+
+  return score;
+}
+
+// Stable sort, best match first; original order breaks ties.
+export function sortByRelevance(products, query) {
+  const q = norm(query);
+  if (!q || products.length < 2) return products;
+  return products
+    .map((p, i) => ({ p, i, s: relevanceScore(p, q) }))
+    .sort((a, b) => (b.s - a.s) || (a.i - b.i))
+    .map((x) => x.p);
+}
+
+// sortCode controls ordering: 'mostRelevant' (default) keeps pns.hk's order AND
+// applies our own stable relevance sort; other values forward to pns.hk and keep
+// its order. 
+export async function searchPns(q, { pageSize = 24, env, sortCode = 'mostRelevant' } = {}) {
+  const query = String(q).trim();
+  const products = await browserRunProducts(env, queryUrl(query, pageSize, sortCode));
+  const list = products.filter((p) => p.code).map((p) => normalizeProduct(p));
+  return sortCode === 'mostRelevant' ? sortByRelevance(list, query) : list;
 }

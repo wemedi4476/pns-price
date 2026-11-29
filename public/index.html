@@ -11,7 +11,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased">
-<div x-data="app" x-cloak class="min-h-screen flex flex-col">
+<div x-data="app" x-cloak @scroll.window.throttle.150ms="updateActive()" class="min-h-screen flex flex-col">
   <!-- header -->
   <header class="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-slate-200">
     <div class="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between">
@@ -60,9 +60,15 @@
 
     <!-- results -->
     <section x-show="results.length" class="space-y-3">
-      <div class="flex items-center justify-between">
+      <div class="flex items-center justify-between gap-2">
         <h2 class="text-sm font-semibold text-slate-500">搜尋結果</h2>
-        <span class="text-xs text-slate-400" x-text="results.length + ' 件'"></span>
+        <div class="flex items-center gap-3">
+          <span class="text-xs text-slate-400" x-text="results.length + ' 件'"></span>
+          <button type="button" @click="clearResults()" title="清除搜尋結果"
+                  class="text-xs text-slate-400 hover:text-red-500 flex items-center gap-1">
+            <i class="ph ph-x"></i> 清除
+          </button>
+        </div>
       </div>
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <template x-for="p in results" :key="p.code">
@@ -155,9 +161,28 @@
         未有組合。按「新組合」開一個，或者搜尋產品後按「加入比較 → 新組合…」。每個組合各自排名，最平只在同一組合內比較。
       </div>
 
+      <!-- 快速選單：跳去唔同組合 -->
+      <nav x-show="groups.length > 1" aria-label="跳到組合"
+           class="sticky top-14 z-20 py-2 bg-slate-50/95 backdrop-blur border-b border-slate-200/70">
+        <div class="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <template x-for="g in groups" :key="'nav-' + g.id">
+            <button type="button" @click="jumpTo(g.id)"
+                    :aria-current="activeGroup === g.id ? 'true' : null"
+                    :class="activeGroup === g.id
+                      ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm'
+                      : 'bg-white border-slate-200 text-slate-600 hover:border-emerald-300 hover:text-emerald-700'"
+                    class="h-7 pl-2 pr-2.5 rounded-full border text-xs flex items-center gap-1 shrink-0 max-w-[11rem] transition">
+              <i class="ph ph-funnel text-[11px] opacity-70 shrink-0"></i>
+              <span class="truncate" x-text="g.name || '未命名組合'"></span>
+              <span class="text-[10px] opacity-70 shrink-0" x-text="g.items.length"></span>
+            </button>
+          </template>
+        </div>
+      </nav>
+
       <div class="space-y-4">
         <template x-for="g in groups" :key="g.id">
-          <div class="bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 space-y-2.5">
+          <div :id="'group-' + g.id" class="scroll-mt-28 bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0 flex-wrap">
                 <i class="ph ph-funnel text-emerald-600 shrink-0"></i>
@@ -237,7 +262,7 @@
 document.addEventListener('alpine:init', () => {
   Alpine.data('app', () => ({
     q: '', results: [], loading: false, error: '',
-    groups: [], history: {}, snapping: false, snapMsg: '',
+    groups: [], history: {}, snapping: false, snapMsg: '', activeGroup: '',
 
     init() {
       try { this.groups = JSON.parse(localStorage.getItem('pns_groups') || '[]'); }
@@ -255,12 +280,35 @@ document.addEventListener('alpine:init', () => {
       return p ? '最平 $' + this.unit(p.unitPrice) + '/' + p.per : '';
     },
 
+    // 快速選單：scroll-mt-28 留位畀 sticky header + 選單本身
+    jumpTo(id) {
+      this.activeGroup = id;
+      const el = document.getElementById('group-' + id);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+    updateActive() {
+      if (this.groups.length < 2) return;
+      let current = '';
+      for (const g of this.groups) {
+        const el = document.getElementById('group-' + g.id);
+        if (el && el.getBoundingClientRect().top <= 130) current = g.id;
+      }
+      // 捲到最底時，最後一個組合一定係當前位置
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) {
+        current = this.groups[this.groups.length - 1].id;
+      }
+      if (current !== this.activeGroup) this.activeGroup = current;
+    },
+
+    // 清除搜尋結果（只清「搜尋結果」清單，已加入的比較組合不受影響）
+    clearResults() { this.results = []; },
+
     async search(q) {
       const query = String(q ?? this.q).trim();
       if (!query) { this.error = '請輸入產品編號或關鍵字'; return; }
       this.q = query; this.loading = true; this.error = '';
       try {
-        const r = await fetch('/api/search?q=' + encodeURIComponent(query));
+        const r = await fetch('/api/search?q=' + encodeURIComponent(query) + '&sortCode=mostRelevant');
         const j = await r.json();
         if (j.error) throw new Error(j.error);
         this.results = j.products || [];
@@ -288,6 +336,7 @@ document.addEventListener('alpine:init', () => {
       this.persist();
     },
     removeGroup(id) {
+      if (this.activeGroup === id) this.activeGroup = '';
       const removed = (this.groups.find((g) => g.id === id) || { items: [] }).items.map((i) => i.code);
       this.groups = this.groups.filter((g) => g.id !== id);
       this.persist();
@@ -309,6 +358,7 @@ document.addEventListener('alpine:init', () => {
     clearAll() {
       const codes = this.allCodes();
       this.groups = [];
+      this.activeGroup = '';
       this.persist();
       this.history = {};
       codes.forEach((c) => this.untrack(c));
