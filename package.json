@@ -1,0 +1,15 @@
+{
+  "name": "pns-price",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bunx wrangler dev",
+    "deploy": "bunx wrangler deploy",
+    "test": "bun run test/normalize.test.mjs",
+    "css": "tailwindcss -i src/styles.css -o public/style.css --minify"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "wrangler": "^4.169.0"
+  }
+}

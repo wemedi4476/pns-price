@@ -1,0 +1,32 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "pns-price",
+	"main": "worker/index.js",
+	"compatibility_date": "2026-11-01",
+	"assets": {
+		"directory": "./public",
+		"run_worker_first": [
+			"/api/*"
+		]
+	},
+	"kv_namespaces": [
+		{
+			"binding": "KV",
+			"id": "1bc434046bef40f28edf272dc20ad4d3"
+		}
+	],
+	"browser": {
+		"binding": "BROWSER"
+	},
+
+	"triggers": {
+		"crons": [
+			"0 10 * * *",
+			"0 12 * * *",
+			"0 14 * * *"
+		]
+	},
+	"observability": {
+		"enabled": true
+	}
+}

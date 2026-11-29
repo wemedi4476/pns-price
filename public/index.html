@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PNS 比價 · 單價最低</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <meta name="description" content="搜尋 pns.hk 產品，用每 100g / 100ml 單價比較，找出每個組合最平，每晚 18:00 記錄價格。">
+  <link rel="stylesheet" href="/style.css">
+  <script src="https://unpkg.com/@phosphor-icons/web@2.1.1"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased">
+<div x-data="app" x-cloak class="min-h-screen flex flex-col">
+  <!-- header -->
+  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-slate-200">
+    <div class="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <span class="w-8 h-8 rounded-lg bg-emerald-600 text-white grid place-items-center shrink-0">
+          <i class="ph ph-tag text-lg"></i>
+        </span>
+        <div>
+          <h1 class="text-sm font-bold leading-none">PNS 比價</h1>
+          <p class="text-[10px] text-slate-400 leading-none mt-1">每 100g / 100ml 比較 · 每晚 18:00 更新 · 保留 7 日</p>
+        </div>
+      </div>
+      <a href="https://www.pns.hk" target="_blank" rel="noopener"
+         class="text-xs text-slate-400 hover:text-emerald-600 flex items-center gap-1">
+        pns.hk <i class="ph ph-arrow-square-out text-sm"></i>
+      </a>
+    </div>
+  </header>
+
+  <main class="flex-1 w-full max-w-5xl mx-auto px-4 py-5 sm:py-8 space-y-6 sm:space-y-8">
+
+    <!-- search -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+      <form @submit.prevent="search()" class="flex gap-2">
+        <div class="relative flex-1">
+          <i class="ph ph-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-lg"></i>
+          <input x-model="q" autocomplete="off" spellcheck="false"
+                 placeholder="產品編號 BP_185711 或 185711，也可輸入關鍵字"
+                 class="w-full h-11 pl-10 pr-3 rounded-xl border border-slate-200 bg-slate-50 text-sm outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100">
+        </div>
+        <button type="submit" :disabled="loading"
+                class="h-11 px-4 sm:px-5 rounded-xl bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 disabled:opacity-60 flex items-center gap-1.5 shrink-0">
+          <i class="ph ph-spinner" :class="loading ? 'animate-spin' : 'hidden'"></i>
+          <i class="ph ph-magnifying-glass" :class="loading ? 'hidden' : ''"></i>
+          <span class="hidden sm:inline">比價</span>
+        </button>
+      </form>
+      <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-400">
+        <span>例子：</span>
+        <button type="button" class="text-emerald-600 hover:underline" @click="search('185711')">185711</button>
+        <span class="text-slate-200">|</span>
+        <button type="button" class="text-emerald-600 hover:underline" @click="search('檸檬茶')">關鍵字「檸檬茶」</button>
+      </div>
+      <p x-show="error" x-text="error" class="mt-3 text-sm text-red-500"></p>
+    </section>
+
+    <!-- results -->
+    <section x-show="results.length" class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-slate-500">搜尋結果</h2>
+        <span class="text-xs text-slate-400" x-text="results.length + ' 件'"></span>
+      </div>
+      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <template x-for="p in results" :key="p.code">
+          <article class="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col gap-3">
+            <div class="flex gap-3">
+              <div class="relative w-16 h-16 rounded-xl bg-slate-50 shrink-0 overflow-hidden grid place-items-center">
+                <i class="ph ph-package text-slate-300 text-2xl"></i>
+                <img :src="p.image" alt="" loading="lazy" @error="$el.remove()"
+                     class="absolute inset-0 w-full h-full object-contain">
+              </div>
+              <div class="min-w-0 flex-1">
+                <p class="text-[11px] text-slate-400 truncate" x-text="(p.brand ? p.brand + ' · ' : '') + p.code"></p>
+                <a :href="p.url" target="_blank" rel="noopener" title="喺 pns.hk 開啟"
+                   class="text-sm font-medium leading-snug line-clamp-2 hover:text-emerald-600 hover:underline" x-text="p.name"></a>
+                <p class="text-[11px] text-slate-400 mt-0.5" x-text="p.size + (p.stockLabel ? ' · ' + p.stockLabel : '')"></p>
+              </div>
+            </div>
+            <div class="mt-auto">
+              <div class="flex items-end justify-between gap-2">
+                <div>
+                  <p class="text-lg font-bold text-slate-900" x-text="'$' + p.price.toFixed(2)"></p>
+                  <p class="text-[11px]" :class="p.promo ? 'text-orange-500' : 'text-slate-400'"
+                     x-text="p.promo ? ('買 ' + p.promo.qty + ' 件 $' + p.promo.price.toFixed(2) + '/件') : '單買'"></p>
+                  <p class="text-[11px] text-slate-400" x-show="p.wasPrice && p.wasPrice > p.price">
+                    原價 <span class="line-through" x-text="'$' + (p.wasPrice || 0).toFixed(2)"></span>
+                  </p>
+                </div>
+                <div class="text-right">
+                  <p class="text-xl font-bold text-emerald-600" x-text="'$' + unit(p.unitPrice)"></p>
+                  <p class="text-[10px] text-slate-400" x-text="'每' + p.per"></p>
+                </div>
+              </div>
+              <div class="relative mt-2" x-data="{ open: false }">
+                <button type="button" @click="open = !open"
+                        :class="savedHas(p.code) ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'"
+                        class="w-full h-9 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition">
+                  <i :class="savedHas(p.code) ? 'ph ph-check' : 'ph ph-plus'"></i>
+                  <span x-text="savedHas(p.code) ? '已加入比較' : '加入比較'"></span>
+                  <i class="ph ph-caret-down text-[10px] opacity-70"></i>
+                </button>
+                <div x-show="open" @click.outside="open = false"
+                     class="absolute z-20 left-0 right-0 mt-1 rounded-xl border border-slate-200 bg-white shadow-lg p-1 space-y-0.5">
+                  <template x-for="g in groups" :key="g.id">
+                    <button type="button" @click="addToGroup(g.id, p); open = false"
+                            class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-emerald-50 flex items-center justify-between gap-2">
+                      <span class="truncate" x-text="g.name"></span>
+                      <span class="text-slate-400 shrink-0" x-text="g.items.length"></span>
+                    </button>
+                  </template>
+                  <button type="button" @click="createGroup(p); open = false"
+                          class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-emerald-700 hover:bg-emerald-50 flex items-center gap-1">
+                    <i class="ph ph-plus"></i> 新組合…
+                  </button>
+                </div>
+              </div>
+            </div>
+          </article>
+        </template>
+      </div>
+    </section>
+
+    <!-- 我的比較：多個獨立組合 -->
+    <section class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-slate-500 flex items-center gap-1.5">
+          <i class="ph-fill ph-bookmark-simple text-emerald-600"></i>
+          我的比較
+          <span class="text-slate-400 font-normal" x-text="'(' + groups.length + ' 個組合 / ' + allCodes().length + ' 件)'"></span>
+        </h2>
+        <div class="flex items-center gap-3">
+          <span x-show="snapMsg" x-text="snapMsg" class="text-[11px] text-emerald-600"></span>
+          <button type="button" @click="snapshotNow()" :disabled="snapping"
+                  class="text-xs text-slate-400 hover:text-emerald-600 flex items-center gap-1 disabled:opacity-50">
+            <i class="ph" :class="snapping ? 'ph-spinner animate-spin' : 'ph-cloud-arrow-down'"></i> 立即快照
+          </button>
+          <button type="button" @click="createGroup()"
+                  class="text-xs text-emerald-600 hover:underline flex items-center gap-1">
+            <i class="ph ph-plus"></i> 新組合
+          </button>
+          <button type="button" x-show="groups.length" @click="clearAll()"
+                  class="text-xs text-slate-400 hover:text-red-500 flex items-center gap-1">
+            <i class="ph ph-trash"></i> 清空
+          </button>
+        </div>
+      </div>
+
+      <div x-show="!groups.length"
+           class="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-400">
+        <i class="ph ph-funnel text-2xl block mb-1"></i>
+        未有組合。按「新組合」開一個，或者搜尋產品後按「加入比較 → 新組合…」。每個組合各自排名，最平只在同一組合內比較。
+      </div>
+
+      <div class="space-y-4">
+        <template x-for="g in groups" :key="g.id">
+          <div class="bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0 flex-wrap">
+                <i class="ph ph-funnel text-emerald-600 shrink-0"></i>
+                <input :value="g.name" @change="renameGroup(g.id, $event.target.value)" title="按此改名"
+                       class="font-semibold text-sm bg-transparent border-b border-transparent hover:border-slate-200 focus:border-emerald-300 outline-none min-w-0 w-40">
+                <span class="text-[11px] text-slate-400" x-text="g.items.length + ' 件'"></span>
+                <span x-show="g.items.length > 1" class="text-[11px] text-emerald-600" x-text="cheapestText(g)"></span>
+              </div>
+              <button type="button" @click="removeGroup(g.id)" title="刪除組合"
+                      class="text-slate-300 hover:text-red-500 shrink-0">
+                <i class="ph ph-trash"></i>
+              </button>
+            </div>
+
+            <p x-show="!g.items.length" class="text-xs text-slate-400 py-1">
+              呢個組合未有產品 — 喺上面搜尋，按「加入比較」再揀呢個組合。
+            </p>
+
+            <template x-for="(p, i) in sortedItems(g)" :key="p.code">
+              <article :class="i === 0 && g.items.length > 1
+                        ? 'border-emerald-400 bg-emerald-50/40 ring-2 ring-emerald-100'
+                        : 'border-slate-200 bg-white'"
+                       class="rounded-2xl border p-3 sm:p-4 flex items-center gap-2.5 sm:gap-4">
+                <span :class="i === 0 && g.items.length > 1 ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-500'"
+                      class="w-6 h-6 rounded-full text-xs font-bold grid place-items-center shrink-0"
+                      x-text="i + 1"></span>
+                <div class="relative w-12 h-12 rounded-lg bg-white border border-slate-100 shrink-0 overflow-hidden grid place-items-center">
+                  <i class="ph ph-package text-slate-300 text-lg"></i>
+                  <img :src="p.image" alt="" loading="lazy" @error="$el.remove()"
+                       class="absolute inset-0 w-full h-full object-contain">
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <a :href="p.url" target="_blank" rel="noopener" title="喺 pns.hk 開啟"
+                       class="text-sm font-medium leading-snug truncate hover:text-emerald-600 hover:underline" x-text="p.name"></a>
+                    <span x-show="i === 0 && g.items.length > 1"
+                          class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-600 text-white shrink-0">最平</span>
+                  </div>
+                  <p class="text-[11px] text-slate-400 truncate" x-text="p.code + ' · ' + p.size + (p.stockLabel ? ' · ' + p.stockLabel : '')"></p>
+                  <p class="text-[11px] mt-0.5 truncate" :class="p.promo ? 'text-orange-500' : 'text-slate-400'"
+                     x-text="p.promo ? p.promo.label : '單買價'"></p>
+                </div>
+                <div class="text-right shrink-0">
+                  <p class="text-lg font-bold" :class="i === 0 && g.items.length > 1 ? 'text-emerald-700' : 'text-slate-800'"
+                     x-text="'$' + unit(p.unitPrice)"></p>
+                  <p class="text-[10px] text-slate-400" x-text="'每' + p.per + ' · $' + p.price.toFixed(2) + ' ÷ ' + (p.amount ? p.amount + p.kind : '1件')"></p>
+                </div>
+                <div class="hidden sm:flex flex-col items-end gap-1 shrink-0">
+                  <div class="flex items-end gap-0.5 h-8">
+                    <template x-for="(b, bi) in bars(p.code)" :key="bi">
+                      <div class="w-2 rounded-t bg-emerald-300" :style="'height:' + b + '%'" :title="histTitle(p.code, bi)"></div>
+                    </template>
+                  </div>
+                  <p class="text-[10px] text-slate-300" x-text="bars(p.code).length ? '7 日單價' : '未有記錄'"></p>
+                </div>
+                <button type="button" @click="removeItem(g.id, p.code)" title="移除"
+                        class="text-slate-300 hover:text-red-500 shrink-0">
+                  <i class="ph ph-x"></i>
+                </button>
+              </article>
+            </template>
+          </div>
+        </template>
+      </div>
+    </section>
+  </main>
+
+  <footer class="border-t border-slate-200 bg-white">
+    <div class="max-w-5xl mx-auto px-4 py-5 text-[11px] text-slate-400 flex flex-wrap gap-x-4 gap-y-1 justify-between">
+      <p>價格來源：pns.hk 網購 · 單價 = 優惠價或買多件價 ÷ 總重量／容量 × 100</p>
+      <p>每日 18:00（HKT）更新 · 保留最近 7 日 · 僅供參考</p>
+    </div>
+  </footer>
+</div>
+
+<script>
+document.addEventListener('alpine:init', () => {
+  Alpine.data('app', () => ({
+    q: '', results: [], loading: false, error: '',
+    groups: [], history: {}, snapping: false, snapMsg: '',
+
+    init() {
+      try { this.groups = JSON.parse(localStorage.getItem('pns_groups') || '[]'); }
+      catch (e) { this.groups = []; }
+      this.refreshPrices();
+    },
+
+    newId() { return 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); },
+    persist() { try { localStorage.setItem('pns_groups', JSON.stringify(this.groups)); } catch (e) {} },
+    allCodes() { return [...new Set(this.groups.flatMap((g) => g.items.map((i) => i.code)))]; },
+    savedHas(code) { return this.groups.some((g) => g.items.some((i) => i.code === code)); },
+    sortedItems(g) { return g.items.slice().sort((a, b) => (a.unitPrice ?? 1e9) - (b.unitPrice ?? 1e9)); },
+    cheapestText(g) {
+      const p = this.sortedItems(g)[0];
+      return p ? '最平 $' + this.unit(p.unitPrice) + '/' + p.per : '';
+    },
+
+    async search(q) {
+      const query = String(q ?? this.q).trim();
+      if (!query) { this.error = '請輸入產品編號或關鍵字'; return; }
+      this.q = query; this.loading = true; this.error = '';
+      try {
+        const r = await fetch('/api/search?q=' + encodeURIComponent(query));
+        const j = await r.json();
+        if (j.error) throw new Error(j.error);
+        this.results = j.products || [];
+        this.mergeProducts(this.results);
+        if (!this.results.length) this.error = '找不到相關產品，請確認產品編號。';
+      } catch (e) {
+        this.error = '查詢失敗：' + (e.message || e);
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    // 組合 = 我的比較入面一個獨立群組，組內自己按每 100g/100ml 排名。
+    createGroup(product) {
+      const name = window.prompt('組合名稱', product && this.q && !this.q.includes(' ') ? this.q : '新組合');
+      if (name === null) return;
+      const g = { id: this.newId(), name: name.trim() || '新組合', items: [] };
+      this.groups = [...this.groups, g];
+      this.persist();
+      if (product) this.addToGroup(g.id, product);
+    },
+    renameGroup(id, name) {
+      const n = String(name || '').trim();
+      this.groups = this.groups.map((g) => (g.id === id ? { ...g, name: n || g.name } : g));
+      this.persist();
+    },
+    removeGroup(id) {
+      const removed = (this.groups.find((g) => g.id === id) || { items: [] }).items.map((i) => i.code);
+      this.groups = this.groups.filter((g) => g.id !== id);
+      this.persist();
+      removed.forEach((c) => { if (!this.savedHas(c)) this.untrack(c); });
+    },
+    addToGroup(id, p) {
+      const g = this.groups.find((x) => x.id === id);
+      if (!g || g.items.some((i) => i.code === p.code)) return;
+      this.groups = this.groups.map((x) => (x.id === id ? { ...x, items: [...x.items, { ...p }] } : x));
+      this.persist();
+      this.track(p.code);
+      this.loadHistory();
+    },
+    removeItem(groupId, code) {
+      this.groups = this.groups.map((g) => (g.id === groupId ? { ...g, items: g.items.filter((i) => i.code !== code) } : g));
+      this.persist();
+      if (!this.savedHas(code)) this.untrack(code);
+    },
+    clearAll() {
+      const codes = this.allCodes();
+      this.groups = [];
+      this.persist();
+      this.history = {};
+      codes.forEach((c) => this.untrack(c));
+    },
+
+    async refreshPrices() {
+      const codes = this.allCodes();
+      if (!codes.length) return;
+      try {
+        const r = await fetch('/api/search?q=' + encodeURIComponent(codes.join(' ')));
+        const j = await r.json();
+        if (j.products) this.mergeProducts(j.products);
+      } catch (e) { /* keep cached prices */ }
+      this.loadHistory();
+    },
+    mergeProducts(products) {
+      const map = new Map(products.map((p) => [p.code, p]));
+      let changed = false;
+      this.groups = this.groups.map((g) => ({
+        ...g,
+        items: g.items.map((it) => {
+          const p = map.get(it.code);
+          if (!p) return it;
+          changed = true;
+          return { ...p };
+        }),
+      }));
+      if (changed) this.persist();
+    },
+
+    async loadHistory() {
+      const codes = this.allCodes();
+      if (!codes.length) { this.history = {}; return; }
+      try {
+        const r = await fetch('/api/history?codes=' + encodeURIComponent(codes.join(',')));
+        const j = await r.json();
+        this.history = j.history || {};
+      } catch (e) { /* keep old chart */ }
+    },
+
+    async snapshotNow() {
+      if (this.snapping) return;
+      this.snapping = true; this.snapMsg = '';
+      try {
+        const r = await fetch('/api/snapshot', { method: 'POST' });
+        const j = await r.json();
+        this.snapMsg = j.skipped ? '剛剛已快照' : '已快照 ' + (j.saved ?? 0) + ' 件';
+        await this.loadHistory();
+      } catch (e) {
+        this.snapMsg = '快照失敗';
+      } finally {
+        this.snapping = false;
+        setTimeout(() => { this.snapMsg = ''; }, 4000);
+      }
+    },
+
+    track(code) {
+      fetch('/api/track', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code }),
+      }).catch(() => {});
+    },
+    untrack(code) {
+      fetch('/api/track?code=' + encodeURIComponent(code), { method: 'DELETE' }).catch(() => {});
+    },
+
+    bars(code) {
+      const us = (this.history[code] || []).map((x) => x.u);
+      if (!us.length) return [];
+      const min = Math.min(...us), max = Math.max(...us);
+      return us.map((u) => (max === min ? 50 : 15 + 85 * (u - min) / (max - min)));
+    },
+
+    histTitle(code, i) {
+      const h = (this.history[code] || [])[i];
+      return h ? `${h.d} · $${h.u.toFixed(2)}` : '';
+    },
+
+    unit(v) { return v == null ? '—' : Number(v).toFixed(2); },
+  }));
+});
+</script>
+</body>
+</html>
