@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PNS 比價 × Cloudflare KV · 8-BIT 說明書</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #070b18;
+    --panel: #0e1730;
+    --panel2: #0b1328;
+    --line: #26375f;
+    --ink: #d9e4ff;
+    --muted: #8294c2;
+    --green: #39ff88;
+    --cyan: #4fd6ff;
+    --pink: #ff54c8;
+    --yellow: #ffd34d;
+    --sans: "Microsoft JhengHei", "Microsoft YaHei", "PingFang TC", sans-serif;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background:
+      radial-gradient(1100px 520px at 50% -8%, #13224a 0%, transparent 62%),
+      repeating-linear-gradient(0deg, #070b18 0 3px, #081026 3px 6px);
+    color: var(--ink);
+    font-family: "Press Start 2P", var(--sans);
+    font-size: 13px;
+    letter-spacing: .3px;
+  }
+  .crt {
+    position: fixed; inset: 0; pointer-events: none; z-index: 50;
+    background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .20) 0 2px, transparent 2px 5px);
+  }
+  main { max-width: 1080px; margin: 0 auto; padding: 52px 26px 72px; position: relative; z-index: 1; }
+
+  .kicker { color: var(--cyan); font-size: 10px; letter-spacing: 2px; }
+  h1 {
+    font-size: 30px; line-height: 1.55; margin: 18px 0 14px;
+    text-shadow: 4px 4px 0 #000;
+  }
+  h1 .neon { color: var(--green); text-shadow: 0 0 14px rgba(57, 255, 136, .55), 4px 4px 0 #000; }
+  .lead { font-family: var(--sans); font-size: 15px; line-height: 2; color: #b9c8ee; max-width: 840px; }
+  .lead b { color: var(--yellow); }
+
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 26px; }
+  .stat { background: var(--panel); border: 3px solid var(--line); box-shadow: 5px 5px 0 #000; padding: 14px 10px; text-align: center; }
+  .stat b { display: block; font-size: 17px; color: var(--green); text-shadow: 2px 2px 0 #000; margin-bottom: 8px; }
+  .stat span { font-family: var(--sans); font-size: 11px; color: var(--muted); line-height: 1.6; display: block; }
+
+  .panel { background: var(--panel); border: 4px solid var(--line); box-shadow: 8px 8px 0 #000; padding: 22px; margin: 30px 0; }
+  .panel > h2 { font-size: 14px; margin: 0 0 18px; color: var(--cyan); text-shadow: 3px 3px 0 #000; }
+  .panel > h2 .n { color: var(--pink); margin-right: 10px; }
+
+  .flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 14px; }
+  .node {
+    flex: 1 1 250px; background: var(--panel2); border: 3px solid var(--line);
+    box-shadow: 5px 5px 0 #000; padding: 15px 16px;
+    display: flex; flex-direction: column; justify-content: center;
+  }
+  .node .name { color: var(--green); font-size: 11px; margin-bottom: 12px; text-shadow: 2px 2px 0 #000; }
+  .node ul { list-style: none; margin: 0; padding: 0; }
+  .node li { font-family: var(--sans); font-size: 13px; line-height: 1.85; color: #b9c8ee; padding-left: 14px; position: relative; }
+  .node li::before { content: "▸"; position: absolute; left: 0; color: var(--yellow); font-size: 10px; top: 2px; }
+  .node li code { font-family: var(--mono); color: var(--cyan); font-size: 12px; }
+  .node.kv { flex: 1 1 280px; border-color: var(--pink); box-shadow: 5px 5px 0 #000, 0 0 20px rgba(255, 84, 200, .25); }
+  .node.kv .name { color: var(--pink); }
+  .node.kv .keylist { display: grid; gap: 9px; }
+  .keybadge { background: #071126; border: 2px solid var(--line); padding: 7px 10px; font-family: var(--mono); font-size: 12px; color: var(--cyan); }
+  .keybadge span { display: block; font-family: var(--sans); font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .arrow { display: flex; align-items: center; justify-content: center; min-width: 34px; font-size: 24px; color: var(--yellow); text-shadow: 2px 2px 0 #000; }
+
+  .hint { font-family: var(--sans); font-size: 13px; color: var(--muted); margin: 18px 0 12px; }
+  .hint b { color: var(--yellow); }
+  .flow2 { display: flex; flex-wrap: wrap; gap: 14px; align-items: stretch; }
+  .flow2 .node { flex: 0 1 300px; }
+
+  .scroll { overflow-x: auto; }
+  .keys { display: grid; grid-template-columns: 1.05fr 1.55fr .85fr .85fr 1.7fr; gap: 8px; min-width: 900px; }
+  .keys > div { padding: 9px 10px; border: 2px solid var(--line); background: var(--panel2); font-family: var(--sans); font-size: 12px; line-height: 1.7; color: #b9c8ee; }
+  .keys .head { color: var(--yellow); font-family: "Press Start 2P", var(--sans); font-size: 9px; letter-spacing: 1px; background: #071126; }
+  .keys .k { font-family: var(--mono); color: var(--cyan); font-size: 12px; }
+
+  .steps { display: flex; flex-direction: column; gap: 11px; }
+  .step { display: flex; gap: 14px; align-items: flex-start; background: var(--panel2); border: 3px solid var(--line); box-shadow: 5px 5px 0 #000; padding: 13px 15px; }
+  .step .n { width: 34px; height: 34px; flex: 0 0 34px; display: grid; place-items: center; background: var(--green); color: #04120a; font-size: 12px; box-shadow: 3px 3px 0 #000; }
+  .step .body { font-family: var(--sans); font-size: 14px; line-height: 1.95; color: #c3d0f2; }
+  .step .body b { color: var(--yellow); }
+  .step code { font-family: var(--mono); font-size: 12px; color: var(--cyan); background: #071126; border: 1px solid var(--line); padding: 1px 6px; }
+  .branch { margin: 4px 0 0 48px; border-left: 5px solid var(--pink); background: rgba(255, 84, 200, .07); padding: 8px 14px; font-family: var(--sans); font-size: 13px; color: #ffb9e8; }
+
+  .twocol { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .twocol h3 { font-size: 11px; color: var(--yellow); margin: 0 0 10px; text-shadow: 2px 2px 0 #000; }
+  .twocol ul { margin: 0; padding-left: 18px; font-family: var(--sans); font-size: 13px; line-height: 2; color: #b9c8ee; }
+  .twocol li::marker { color: var(--pink); }
+
+  footer { margin-top: 46px; padding-top: 20px; border-top: 3px dashed var(--line); color: var(--muted); font-size: 9px; letter-spacing: 1px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .cursor::after { content: "▮"; color: var(--green); animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  @media (max-width: 860px) { .stats { grid-template-columns: repeat(2, 1fr); } .twocol { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="crt"></div>
+<main>
+
+  <header>
+    <div class="kicker">PNS 比價系統 · 8-BIT 說明書</div>
+    <h1>KV 喺呢個系統<br><span class="neon">做緊咩？</span></h1>
+    <p class="lead">
+      KV 係 <b>「共享嘅 7 日價格快照 + 追蹤清單」</b>，唔係 HTTP cache，亦冇 TTL。
+      搜尋價格永遠即時經 Browser Run 去 pns.hk 攞，唔會經 KV。
+    </p>
+    <div class="stats">
+      <div class="stat"><b>4</b><span>KV KEY 類型</span></div>
+      <div class="stat"><b>7</b><span>每個產品保留日數</span></div>
+      <div class="stat"><b>3×</b><span>每晚快照時間（18/20/22）</span></div>
+      <div class="stat"><b>1k</b><span>免費 plan 每日寫入上限</span></div>
+    </div>
+  </header>
+
+  <section class="panel">
+    <h2><span class="n">01</span>一張圖睇清</h2>
+    <div class="flow">
+      <div class="node">
+        <div class="name">BROWSER</div>
+        <ul>
+          <li>組合清單存 <code>localStorage</code>（<code>pns_groups</code>）</li>
+          <li>加入／移除產品 → <code>/api/track</code></li>
+          <li>睇 7 日走勢 → <code>/api/history</code></li>
+        </ul>
+      </div>
+      <div class="arrow">▶</div>
+      <div class="node">
+        <div class="name">CLOUDFLARE WORKER</div>
+        <ul>
+          <li><code>GET /api/search</code> 即時攞價</li>
+          <li><code>GET /api/history</code> 讀 7 日</li>
+          <li><code>POST /api/snapshot</code> 手動快照</li>
+          <li><code>scheduled</code> 每晚 18/20/22 點</li>
+        </ul>
+      </div>
+      <div class="arrow">⇄</div>
+      <div class="node kv">
+        <div class="name">CLOUDFLARE KV</div>
+        <div class="keylist">
+          <div class="keybadge">tracked<span>要追蹤嘅 BP 清單</span></div>
+          <div class="keybadge">hist2:&lt;CODE&gt;<span>每個產品 7 日快照</span></div>
+          <div class="keybadge">lastsnap<span>今日快照日期</span></div>
+          <div class="keybadge">lastmanual<span>手動節流時間</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hint">Worker 唔會直接 <b>fetch pns.hk</b>（會被 Akamai 403），一律經真 Chrome ▼</div>
+    <div class="flow2">
+      <div class="node">
+        <div class="name">BROWSER RUN</div>
+        <ul>
+          <li>Quick Action <code>scrape</code>，一次過攞晒所有 code</li>
+          <li>免費 plan：每 10 秒 1 個請求</li>
+        </ul>
+      </div>
+      <div class="arrow">▶</div>
+      <div class="node">
+        <div class="name">PNS.HK API</div>
+        <ul>
+          <li>回傳 OCC XML（productCategorySearchPage）</li>
+          <li>包含價錢、優惠、重量／容量、庫存狀態</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2><span class="n">02</span>四個 KEY，各自做咩？</h2>
+    <div class="scroll">
+      <div class="keys">
+        <div class="head">KEY</div><div class="head">內容</div><div class="head">寫入</div><div class="head">讀取</div><div class="head">用途</div>
+
+        <div class="k">tracked</div>
+        <div>JSON array：所有 <code>BP_xxx</code> 產品編號</div>
+        <div><code>/api/track</code></div>
+        <div>cron 快照</div>
+        <div>所有訪客組合嘅聯集，決定每晚要快照邊啲貨</div>
+
+        <div class="k">hist2:&lt;CODE&gt;</div>
+        <div>最多 7 條：<code>{ d: 日期, u: 每100g/ml價, p: 每件價 }</code></div>
+        <div>快照（cron／手動）</div>
+        <div><code>/api/history</code></div>
+        <div>每件貨嘅 7 日價格走勢，用嚟畫柱狀圖</div>
+
+        <div class="k">lastsnap</div>
+        <div>今日日期（HKT，YYYY-MM-DD）</div>
+        <div>快照成功後</div>
+        <div>cron 快照</div>
+        <div>去重：同一日唔會重複快照</div>
+
+        <div class="k">lastmanual</div>
+        <div>最後手動快照時間（epoch ms）</div>
+        <div><code>POST /api/snapshot</code></div>
+        <div><code>POST /api/snapshot</code></div>
+        <div>節流：60 秒內只准手動觸發一次</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2><span class="n">03</span>每晚快照：一步一步</h2>
+    <div class="steps">
+      <div class="step"><div class="n">1</div><div class="body"><b>觸發</b> — Cron 18:00 / 20:00 / 22:00（HKT）三轉，成功一轉就夠；或者 UI「立即快照」→ <code>POST /api/snapshot</code>（60 秒節流）。</div></div>
+      <div class="step"><div class="n">2</div><div class="body"><b>讀 tracked</b> — 由 KV 攞晒所有要追蹤嘅產品編號。</div></div>
+      <div class="step"><div class="n">3</div><div class="body"><b>檢查 lastsnap</b> — 如果已經係今日就停（手動 force 除外），避免重複打 API。</div></div>
+      <div class="step"><div class="n">4</div><div class="body"><b>Browser Run scrape</b> — 用真 Chrome 一次過攞晒所有產品嘅價錢、優惠、重量／容量、庫存。</div></div>
+      <div class="step"><div class="n">5</div><div class="body"><b>逐件寫 hist2:CODE</b> — 今日已存在就覆蓋，否則 append，最後切到最近 7 條。</div></div>
+      <div class="step"><div class="n">6</div><div class="body"><b>寫 lastsnap</b> — 記錄今日已完成快照。</div></div>
+      <div class="step"><div class="n">7</div><div class="body"><b>前端讀歷史</b> — <code>GET /api/history?codes=…</code> 每件貨讀一次 KV，畫 7 日柱狀圖。</div></div>
+    </div>
+    <div class="branch">手動快照：同一個 snapshot()，但 force = true — 無視 lastsnap，直接覆蓋今日嗰一點。</div>
+  </section>
+
+  <section class="panel">
+    <h2><span class="n">04</span>KV 唔係用嚟做嘅嘢</h2>
+    <div class="twocol">
+      <div>
+        <h3>唔會 CACHE 嘅</h3>
+        <ul>
+          <li>搜尋結果 — 每次即時經 Browser Run</li>
+          <li>產品頁 HTML／圖片 — 由 pns.hk CDN 直出</li>
+        </ul>
+      </div>
+      <div>
+        <h3>唔喺 KV 嘅</h3>
+        <ul>
+          <li>組合清單 — 存瀏覽器 localStorage</li>
+          <li>用戶帳號 — 冇；tracked 係全局聯集</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2><span class="n">05</span>注意事項</h2>
+    <div class="steps">
+      <div class="step"><div class="n">!</div><div class="body"><b>最終一致</b> — KV 寫入唔係即刻全球可見，手動快照後即刻讀可能短暫見到舊值。</div></div>
+      <div class="step"><div class="n">!</div><div class="body"><b>冇 TTL</b> — 歷史靠 <code>slice(-7)</code> 控制長度，KV 唔會自動過期。</div></div>
+      <div class="step"><div class="n">!</div><div class="body"><b>hist2 前綴</b> — 由「每包價」轉「每 100g/ml 價」時改咗 key，舊 <code>hist:</code> 唔會再讀。</div></div>
+      <div class="step"><div class="n">!</div><div class="body"><b>免費額度</b> — 每日 100k reads / 1k writes；每日寫入大約等於「追蹤件數 + 2」，正常用唔會爆。</div></div>
+    </div>
+  </section>
+
+  <footer>
+    <span>© 2026 PNS 比價 · 8-BIT EDITION</span>
+    <span class="cursor">LOADING_KNOWLEDGE.BIN </span>
+  </footer>
+</main>
+</body>
+</html>
