@@ -31,7 +31,8 @@ async function historyOf(env, codes) {
   return out;
 }
 
-// Cron at 18:00 HKT (plus retries): one snapshot per tracked (bookmarked) code, keep last 7 days.
+// Cron at 09/12/15/18 HKT (plus retries): first success of the day snapshots every tracked
+// (bookmarked) code and writes lastsnap, so the rest are no-ops. Keeps last 7 days.
 async function snapshot(env, force = false) {
   const codes = await tracked(env);
   if (!codes.length) return 0;

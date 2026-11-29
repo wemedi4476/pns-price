@@ -1,6 +1,6 @@
 # PNS 比價（pns.hk 單價比較）
 
-搜尋 pns.hk 產品（`BP_185711` / `185711` / 關鍵字），以每 100g / 100ml 單價比較找出最平，加入比較後每晚 18:00 自動快照價格、保留 7 日。部署在 Cloudflare Workers（靜態頁 + API + Cron 一個 Worker 搞掂）。
+搜尋 pns.hk 產品（`BP_185711` / `185711` / 關鍵字），以每 100g / 100ml 單價比較找出最平，加入比較後每日 09:00／12:00／15:00／18:00 自動快照價格、保留 7 日。部署在 Cloudflare Workers（靜態頁 + API + Cron 一個 Worker 搞掂）。
 
 ## 單價口徑
 
@@ -21,7 +21,7 @@
 - 最平：每 100g / 100ml 單價純算術排序，保證正確（唔用 AI 揀價）
 - 比較／收藏：存 localStorage（`pns_groups`，舊 `pns_compare` 會自動搬過去）；每個組合各自排序，最平高亮，每件貨有 7 日走勢（CSS 柱狀圖，無圖表庫）
 - 追蹤：加入／移除組合時同步通知 Worker，記錄要每日快照的產品編號
-- 每日快照：18:00、20:00、22:00（HKT）三次，成功一次就寫 `lastsnap` 停；把追蹤產品單價寫入 KV，保留最近 7 日
+- 每日快照：09:00、12:00、15:00、18:00（HKT）四次，成功一次就寫 `lastsnap` 停（即每日一個點）；把追蹤產品單價寫入 KV，保留最近 7 日
 - 手動快照：UI「立即快照」→ `POST /api/snapshot`，強制更新今日紀錄；同一 account 60 秒內只跑一次
 - 前端：Tailwind CLI 編譯成 `public/style.css`（冇 CDN）+ Alpine.js + Phosphor Icons，`public/index.html` 單頁
 
@@ -80,13 +80,13 @@ pns.hk 個 API 喺 Akamai 後面，實測：
 免費 plan 限制：Browser Run 每日 10 分鐘瀏覽器時間、Quick Actions 每 10 秒 1 個請求（Worker 收到 429 會等 `Retry-After` 重試，最多 3 次）。每次搜尋／每次收藏刷新都係 1 個 Quick Action 請求（約 1–2 秒）；免費 plan 每 10 秒 1 個，短時間連續搜尋要等重試，Workers Paid（US$5/月）就變 30 req/s。
 
 
-Cron 已設 18:00、20:00、22:00（HKT）三次，成功一次就寫 `lastsnap` 停。
+Cron 已設 09:00、12:00、15:00、18:00（HKT，UTC 01:00／04:00／07:00／10:00）四次，成功一次就寫 `lastsnap` 停。四次共用一個 trigger `0 1,4,7,10 * * *`，因為免費 plan 全 account 只限 5 個 cron trigger。
 
 ## 注意
 
 - 價格與優惠資料來自 pns.hk，僅供個人比價參考，請自行確認使用條款；API 非官方公開文件，隨時可能改。
 - 收藏清單存在瀏覽器 localStorage；同一部機才看得到，但「要追蹤邊幾款」是通知 Worker 的，跨機共用同一份 7 日歷史。
-- 第一次收藏後要等下一個 18:00 才有歷史點，之前圖表顯示「未有記錄」。
+- 第一次收藏後要等下一個快照時段（09:00／12:00／15:00／18:00）才有歷史點，之前圖表顯示「未有記錄」。
 - 歷史由舊「每包價」改成「每 100g/100ml 價」，所以 KV key 由 `hist:` 轉咗 `hist2:`，舊點數唔會再顯示（重新儲 7 日）。
 - Cloudflare KV 免費額度：10 萬 reads、1000 writes／日；每天寫入次數 = 追蹤產品數 + 1，正常用不會爆。
 - pns.hk 只認真瀏覽器流量，所以 Worker 經 Browser Run 攞價；直接 `fetch` 會 403。
